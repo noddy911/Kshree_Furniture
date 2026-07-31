@@ -7,6 +7,7 @@ import {
   Sun, Moon, Search, Command, LogOut, Plus, Trash2, Download, Edit3, ChevronRight,
   Building2, TrendingUp, DollarSign, ShoppingCart, Bell, MoreHorizontal, X, Loader2,
   FileText, FileSpreadsheet, Bot, Layers, Ruler, Wrench, ArrowLeft, Check, Sparkle,
+  Scissors, Copy, Share2, Camera, MessageCircle, Image as ImageIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -558,6 +559,87 @@ function FurnitureEditor({ furniture, onChange, onClose, onSave, materials }) {
   );
 }
 
+function CuttingLayout({ project }) {
+  const compiled = useMemo(() => computeProject(project), [project]);
+  const colorFor = (name) => {
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash) + name.charCodeAt(i);
+    const hue = Math.abs(hash) % 360;
+    return `hsl(${hue}, 65%, 70%)`;
+  };
+  const print = () => window.print();
+  return (
+    <div className="space-y-4 print:space-y-2">
+      <div className="flex items-center justify-between print:hidden">
+        <p className="text-sm text-muted-foreground">Colour-coded panel layout for every sheet. Print or save as PDF for the carpentry team.</p>
+        <Button variant="outline" size="sm" onClick={print}><FileText className="w-4 h-4 mr-2" />Print Cutting Sheets</Button>
+      </div>
+      {compiled.itemsBreakdown.map((it, i) => (
+        <Card key={i} className="print:shadow-none print:border-0 break-inside-avoid">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Scissors className="w-4 h-4 text-primary" />
+              {it.furniture.name}
+              <span className="text-xs text-muted-foreground font-normal">— {it.roomName}</span>
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {it.calc.packing.sheetCount} sheets • {it.calc.packing.wastagePct}% wastage • Material: {it.furniture.material}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {Object.values(it.calc.packing.byThickness).map((thk, ti) => (
+              <div key={ti}>
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                  {thk.thickness}mm • {thk.sheetCount} sheets • {thk.wastagePct}% waste
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {thk.sheets.map((sheet, si) => (
+                    <SheetSVG key={si} sheet={sheet} sheetKey={it.furniture.sheetSize || '8x4'} colorFor={colorFor} idx={si} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ))}
+      {!compiled.itemsBreakdown.length && <div className="text-center py-10 text-muted-foreground">Add furniture items to see the cutting layout.</div>}
+    </div>
+  );
+}
+
+function SheetSVG({ sheet, sheetKey, colorFor, idx }) {
+  const size = SHEET_SIZES[sheetKey] || SHEET_SIZES['8x4'];
+  const SW = size.w, SH = size.h;
+  return (
+    <div className="rounded-lg border p-2 bg-white dark:bg-card">
+      <div className="flex items-center justify-between text-xs mb-1.5">
+        <div className="font-semibold">Sheet {idx + 1}</div>
+        <div className="text-muted-foreground">{size.name}</div>
+      </div>
+      <svg viewBox={`-20 -20 ${SW + 40} ${SH + 40}`} className="w-full h-auto">
+        <rect x="0" y="0" width={SW} height={SH} fill="#f8fafc" stroke="#0f172a" strokeWidth={6} strokeDasharray="24 12" />
+        {sheet.shelves.map((shelf, siShelf) =>
+          shelf.panels.map((p, pi) => {
+            const w = p.w, h = p.h;
+            const fs = Math.min(w, h) * 0.11;
+            return (
+              <g key={siShelf + '-' + pi}>
+                <rect x={p.x} y={p.y} width={w} height={h} fill={colorFor(p.name.split(' ')[0])} stroke="#0f172a" strokeWidth={4} opacity={0.85} />
+                <text x={p.x + w / 2} y={p.y + h / 2 - fs * 0.6} textAnchor="middle" dominantBaseline="middle" fill="#0f172a" fontSize={fs} fontWeight="600">
+                  {p.name.slice(0, 18)}
+                </text>
+                <text x={p.x + w / 2} y={p.y + h / 2 + fs * 0.8} textAnchor="middle" dominantBaseline="middle" fill="#334155" fontSize={fs * 0.85}>
+                  {Math.round(w)}×{Math.round(h)}
+                </text>
+              </g>
+            );
+          })
+        )}
+      </svg>
+    </div>
+  );
+}
+
 function ProjectDetail({ projectId, setView }) {
   const [project, setProject] = useState(null);
   const [materials, setMaterials] = useState([]);
@@ -618,6 +700,20 @@ function ProjectDetail({ projectId, setView }) {
     downloadXLSX(wb, `BOQ-${project.name}.xlsx`);
     toast.success('Excel BOQ downloaded');
   };
+  const portalUrl = typeof window !== 'undefined' ? `${window.location.origin}/portal/${projectId}` : '';
+  const copyPortalLink = async () => {
+    try { await navigator.clipboard.writeText(portalUrl); toast.success('Client link copied to clipboard'); }
+    catch { toast.error('Copy failed — link: ' + portalUrl); }
+  };
+  const sendWhatsApp = () => {
+    if (!project) return;
+    const compiled = computeProject(project);
+    const advance = Math.round(compiled.totals.final * 0.5);
+    const phoneRaw = ''; // Could fetch client phone by clientId
+    const msg = `Hi ${project.clientName || ''},\n\nHere is the quotation for *${project.name}*:\n\n• Rooms: ${project.rooms?.length || 0}\n• Total Items: ${compiled.itemsBreakdown.length}\n• *Grand Total: ${fmtINR(compiled.totals.final)}*\n• Advance (50%): ${fmtINR(advance)}\n\nReview and approve online here:\n${portalUrl}\n\n— Interia Studio`;
+    const url = `https://wa.me/${phoneRaw}?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank');
+  };
 
   if (!project) return <div className="p-6"><Loader2 className="w-6 h-6 animate-spin" /></div>;
   const compiled = computeProject(project);
@@ -631,6 +727,8 @@ function ProjectDetail({ projectId, setView }) {
           <h1 className="text-2xl font-bold">{project.name}</h1>
         </div>
         <Badge>{project.status}</Badge>
+        <Button variant="outline" size="sm" onClick={copyPortalLink}><Share2 className="w-4 h-4 mr-2" />Share Link</Button>
+        <Button variant="outline" size="sm" onClick={sendWhatsApp} className="text-emerald-600 hover:text-emerald-700"><MessageCircle className="w-4 h-4 mr-2" />WhatsApp</Button>
         <Button variant="outline" onClick={exportXLSX}><FileSpreadsheet className="w-4 h-4 mr-2" />BOQ Excel</Button>
         <Button onClick={exportPDF}><FileText className="w-4 h-4 mr-2" />Quotation PDF</Button>
       </div>
@@ -644,7 +742,7 @@ function ProjectDetail({ projectId, setView }) {
       </div>
 
       <Tabs defaultValue="rooms">
-        <TabsList><TabsTrigger value="rooms">Rooms & Furniture</TabsTrigger><TabsTrigger value="boq">BOQ</TabsTrigger><TabsTrigger value="cost">Cost Summary</TabsTrigger><TabsTrigger value="settings">Settings</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="rooms">Rooms & Furniture</TabsTrigger><TabsTrigger value="cutting">Cutting Layout</TabsTrigger><TabsTrigger value="boq">BOQ</TabsTrigger><TabsTrigger value="cost">Cost Summary</TabsTrigger><TabsTrigger value="settings">Settings</TabsTrigger></TabsList>
         <TabsContent value="rooms" className="space-y-4">
           <Button onClick={addRoom} variant="outline"><Plus className="w-4 h-4 mr-2" />Add Room</Button>
           {(project.rooms || []).map((room) => {
@@ -694,6 +792,9 @@ function ProjectDetail({ projectId, setView }) {
             );
           })}
           {!project.rooms?.length && <div className="text-center py-10 text-muted-foreground">Add a room to begin.</div>}
+        </TabsContent>
+        <TabsContent value="cutting" className="space-y-4">
+          <CuttingLayout project={project} />
         </TabsContent>
         <TabsContent value="boq">
           <Card><CardContent className="p-0">
@@ -802,21 +903,40 @@ function Materials() {
 }
 
 function AIAssistant({ setView, setSelectedProject }) {
-  const [msgs, setMsgs] = useState([{ role: 'assistant', content: "Hi! I'm your Interior AI. Describe what you need (e.g., 'I need a modular kitchen for a 10x8 ft space') and I'll suggest furniture with dimensions, materials & estimation." }]);
+  const [msgs, setMsgs] = useState([{ role: 'assistant', content: "Hi! I'm your Interior AI. Describe what you need (e.g., 'I need a modular kitchen for a 10x8 ft space') OR upload a room photo and I'll suggest furniture that fits your space & style." }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [lastSuggestions, setLastSuggestions] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [imgPreview, setImgPreview] = useState(null);
+  const [imgBase64, setImgBase64] = useState(null);
+  const fileRef = React.useRef();
 
   useEffect(() => { api.projects.list().then(setProjects); }, []);
 
+  const onFile = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) return toast.error('Image too large (max 5MB)');
+    const reader = new FileReader();
+    reader.onload = () => {
+      setImgBase64(reader.result);
+      setImgPreview(reader.result);
+      toast.success('Image ready — describe what you want or click Send');
+    };
+    reader.readAsDataURL(f);
+  };
+
   const send = async (msg) => {
     const q = (msg || input).trim();
-    if (!q) return;
-    setMsgs((m) => [...m, { role: 'user', content: q }]);
+    if (!q && !imgBase64) return;
+    const userMsg = { role: 'user', content: q || 'Analyze this room photo', image: imgPreview };
+    setMsgs((m) => [...m, userMsg]);
     setInput(''); setLoading(true);
+    const currentImg = imgBase64;
+    setImgBase64(null); setImgPreview(null);
     try {
-      const res = await api.ai(q);
+      const res = await api.ai(q || 'Analyze this room photo and suggest furniture', null, currentImg);
       setMsgs((m) => [...m, { role: 'assistant', content: res.reply, tips: res.tips, suggestions: res.suggestions }]);
       if (res.suggestions?.length) setLastSuggestions(res.suggestions);
     } catch (e) { toast.error(e.message); } finally { setLoading(false); }
@@ -842,7 +962,7 @@ function AIAssistant({ setView, setSelectedProject }) {
         </div>
         <div>
           <h1 className="text-2xl font-bold">AI Assistant</h1>
-          <p className="text-sm text-muted-foreground">Describe your requirement — get instant furniture & material suggestions.</p>
+          <p className="text-sm text-muted-foreground">Describe your requirement or upload a room photo — get instant furniture suggestions.</p>
         </div>
       </div>
       <Card className="flex flex-col h-[65vh]">
@@ -854,7 +974,10 @@ function AIAssistant({ setView, setSelectedProject }) {
                   {m.role === 'user' ? '👤' : <Bot className="w-4 h-4" />}
                 </div>
                 <div className={`flex-1 space-y-2 max-w-[80%] ${m.role === 'user' ? 'items-end flex flex-col' : ''}`}>
-                  <div className={`rounded-2xl px-4 py-2.5 text-sm ${m.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{m.content}</div>
+                  {m.image && (
+                    <img src={m.image} alt="upload" className="rounded-lg max-w-xs border" />
+                  )}
+                  {m.content && <div className={`rounded-2xl px-4 py-2.5 text-sm ${m.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{m.content}</div>}
                   {m.suggestions?.length > 0 && (
                     <div className="space-y-1 w-full">
                       {m.suggestions.map((s, j) => (
@@ -882,11 +1005,20 @@ function AIAssistant({ setView, setSelectedProject }) {
           </div>
         </ScrollArea>
         <div className="border-t p-3 space-y-2">
+          {imgPreview && (
+            <div className="flex items-center gap-2 p-2 rounded-lg border bg-muted/50">
+              <img src={imgPreview} alt="preview" className="w-16 h-16 rounded object-cover" />
+              <div className="flex-1 text-xs text-muted-foreground">Room photo attached — describe what you want or press Send.</div>
+              <Button size="icon" variant="ghost" onClick={() => { setImgBase64(null); setImgPreview(null); }}><X className="w-4 h-4" /></Button>
+            </div>
+          )}
           <div className="flex gap-1.5 flex-wrap">{quickPrompts.map((p) => (
             <button key={p} onClick={() => send(p)} className="text-xs px-2.5 py-1 rounded-full border hover:bg-muted transition">{p}</button>
           ))}</div>
           <div className="flex gap-2">
-            <Input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Ask me about interior design..." />
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onFile} />
+            <Button variant="outline" size="icon" onClick={() => fileRef.current?.click()} title="Upload room photo"><Camera className="w-4 h-4" /></Button>
+            <Input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={imgPreview ? "Describe what you need for this room..." : "Ask me about interior design..."} />
             <Button onClick={() => send()} disabled={loading}>Send</Button>
           </div>
         </div>

@@ -310,14 +310,14 @@ async function handle(request, paramsPromise, method) {
 
     // ---------- AI ASSISTANT ----------
     if (path === 'ai/chat' && method === 'POST') {
-      const { message, context } = body;
-      if (!message) return err('Message required');
+      const { message, context, imageBase64 } = body;
+      if (!message && !imageBase64) return err('Message or image required');
       try {
         const client = new OpenAI({
           apiKey: process.env.EMERGENT_LLM_KEY,
           baseURL: 'https://integrations.emergentagent.com/llm',
         });
-        const sys = `You are an expert Indian Interior Design Estimation AI. When users describe a requirement (e.g., "I need a modular kitchen"), respond with a JSON object suggesting furniture items with realistic dimensions in mm and INR pricing context.
+        const sys = `You are an expert Indian Interior Design Estimation AI. When users describe a requirement or send a room photo, respond with a JSON object suggesting furniture items with realistic dimensions in mm and INR pricing context.
 
 Respond ONLY with valid JSON in this format:
 {
@@ -328,15 +328,23 @@ Respond ONLY with valid JSON in this format:
   "tips": ["tip 1", "tip 2"]
 }
 
-Valid furniture types: Wardrobe, Modular Kitchen, TV Unit, Crockery Unit, Bed, Side Table, Study Table, Office Table, Reception Desk, Dining Unit, Vanity, Shoe Rack, Loft, Bookshelf.`;
+Valid furniture types: Wardrobe, Modular Kitchen, TV Unit, Crockery Unit, Bed, Side Table, Study Table, Office Table, Reception Desk, Dining Unit, Vanity, Shoe Rack, Loft, Bookshelf.
+If an image is provided, analyze the room's layout, style, size cues, and suggest furniture that fits both space and aesthetic.`;
+        const userContent = imageBase64
+          ? [
+              { type: 'text', text: (message || 'Analyze this room photo and suggest suitable furniture with dimensions, materials, and finish. Consider the room style and available space.') + (context ? '\nContext: ' + JSON.stringify(context) : '') },
+              { type: 'image_url', image_url: { url: imageBase64.startsWith('data:') ? imageBase64 : `data:image/jpeg;base64,${imageBase64}` } },
+            ]
+          : message + (context ? '\nContext: ' + JSON.stringify(context) : '');
         const completion = await client.chat.completions.create({
-          model: 'gpt-4o-mini',
+          model: imageBase64 ? 'gpt-4o' : 'gpt-4o-mini',
           messages: [
             { role: 'system', content: sys },
-            { role: 'user', content: message + (context ? '\nContext: ' + JSON.stringify(context) : '') },
+            { role: 'user', content: userContent },
           ],
           response_format: { type: 'json_object' },
           temperature: 0.6,
+          max_tokens: 1500,
         });
         const content = completion.choices[0]?.message?.content || '{}';
         let parsed;
@@ -344,9 +352,21 @@ Valid furniture types: Wardrobe, Modular Kitchen, TV Unit, Crockery Unit, Bed, S
         return ok(parsed);
       } catch (e) {
         console.error('AI error:', e?.message);
-        // Fallback rule-based response for common queries
-        return ok(fallbackAI(message));
+        return ok(fallbackAI(message || 'room'));
       }
+    }
+
+    // ---------- PUBLIC PORTAL (read-only project by id) ----------
+    if (path.startsWith('portal/') && method === 'GET') {
+      const id = path.split('/')[1];
+      const p = await db.collection('projects').findOne({ id });
+      if (!p) return err('Project not found', 404);
+      return ok(sanitize(p));
+    }
+    if (path.startsWith('portal/') && path.endsWith('/approve') && method === 'POST') {
+      const id = path.split('/')[1];
+      await db.collection('projects').updateOne({ id }, { $set: { status: 'Approved', approvedAt: new Date().toISOString(), clientApproval: body || {} } });
+      return ok({ ok: true });
     }
 
     // ---------- SEARCH ----------
