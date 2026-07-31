@@ -723,6 +723,18 @@ function ProjectDetail({ projectId, setView }) {
     await save({ rooms });
     toast.success('Item deleted');
   };
+  const duplicateFurniture = async (roomId, fur) => {
+    const rooms = project.rooms.map((r) => {
+      if (r.id !== roomId) return r;
+      const clone = { ...fur, id: crypto.randomUUID(), name: fur.name + ' (Copy)' };
+      const list = [...(r.furniture || [])];
+      const idx = list.findIndex((f) => f.id === fur.id);
+      list.splice(idx + 1, 0, clone);
+      return { ...r, furniture: list };
+    });
+    await save({ rooms });
+    toast.success('Item duplicated');
+  };
 
   const exportPDF = () => {
     const doc = generateQuotationPDF(project, { name: 'Interia Studio', tagline: 'Premium Interior Design & Estimation', address: 'Mumbai • Bengaluru • Delhi' });
@@ -816,7 +828,10 @@ function ProjectDetail({ projectId, setView }) {
                                 <div className="font-semibold truncate">{f.name}</div>
                                 <div className="text-xs text-muted-foreground">{f.width}×{f.height}×{f.depth} mm</div>
                               </div>
-                              <button onClick={(e) => { e.stopPropagation(); delFurniture(room.id, f.id); }} className="opacity-0 group-hover:opacity-100 p-1"><Trash2 className="w-3 h-3" /></button>
+                              <div className="flex opacity-0 group-hover:opacity-100 transition">
+                                <button onClick={(e) => { e.stopPropagation(); duplicateFurniture(room.id, f); }} className="p-1 hover:text-primary" title="Duplicate item"><Copy className="w-3 h-3" /></button>
+                                <button onClick={(e) => { e.stopPropagation(); delFurniture(room.id, f.id); }} className="p-1 hover:text-destructive" title="Delete item"><Trash2 className="w-3 h-3" /></button>
+                              </div>
                             </div>
                             <div className="mt-2 flex items-center justify-between text-xs">
                               <div>{c.quantities.sheetCount} sheets • {c.quantities.wastagePct}% waste</div>
