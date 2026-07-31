@@ -26,7 +26,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetDescri
 import { motion, AnimatePresence } from 'framer-motion';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, PieChart, Pie, Cell } from 'recharts';
 import { api } from '@/lib/api';
-import { computeFurniture, computeProject, fmtINR, FURNITURE_TYPES, SHEET_SIZES } from '@/lib/calc';
+import { computeFurniture, computeProject, fmtINR, FURNITURE_TYPES, SHEET_SIZES, getAllSheetSizes, getSheetSize } from '@/lib/calc';
 import { generateQuotationPDF, generateBOQExcel, downloadPDF, downloadXLSX } from '@/lib/export';
 
 const NAV = [
@@ -499,7 +499,7 @@ function FurnitureEditor({ furniture, onChange, onClose, onSave, materials }) {
             <div className="space-y-1"><Label>Sheet Size</Label>
               <Select value={f?.sheetSize || '8x4'} onValueChange={(v) => update('sheetSize', v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{Object.entries(SHEET_SIZES).map(([k, v]) => <SelectItem key={k} value={k}>{v.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{Object.entries(getAllSheetSizes()).map(([k, v]) => <SelectItem key={k} value={k}>{v.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
           </div>
@@ -640,7 +640,7 @@ function CuttingLayout({ project }) {
 }
 
 function SheetSVG({ sheet, sheetKey, idx, itemName }) {
-  const size = SHEET_SIZES[sheetKey] || SHEET_SIZES['8x4'];
+  const size = getSheetSize(sheetKey);
   const SW = size.w, SH = size.h;
   return (
     <div className="rounded-lg border p-3 bg-white dark:bg-card sheet-card">
@@ -969,6 +969,7 @@ function AIAssistant({ setView, setSelectedProject }) {
   const [imgBase64, setImgBase64] = useState(null);
   const [gallery, setGallery] = useState([]);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryFilterClient, setGalleryFilterClient] = useState('__all__');
   const [selectedClientId, setSelectedClientId] = useState('');
   const fileRef = React.useRef();
 
@@ -1129,9 +1130,31 @@ function AIAssistant({ setView, setSelectedProject }) {
             <SheetTitle className="flex items-center gap-2"><ImageIcon className="w-4 h-4" />Photo History Gallery</SheetTitle>
             <SheetDescription>Every room photo you've analyzed, with the AI suggestions saved for future reference.</SheetDescription>
           </SheetHeader>
+          <div className="mt-3 flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Filter:</span>
+            <Select value={galleryFilterClient} onValueChange={setGalleryFilterClient}>
+              <SelectTrigger className="h-8 text-xs flex-1"><SelectValue placeholder="All clients" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All clients</SelectItem>
+                <SelectItem value="__unassigned__">Unassigned</SelectItem>
+                {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {galleryFilterClient !== '__all__' && (
+              <Button size="sm" variant="ghost" onClick={() => setGalleryFilterClient('__all__')}>
+                <X className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
           <div className="mt-4 space-y-3">
-            {gallery.length === 0 && <div className="text-center py-10 text-sm text-muted-foreground">No analyzed photos yet. Upload a room photo to get started.</div>}
-            {gallery.map((g) => (
+            {(() => {
+              const filtered = gallery.filter((g) => {
+                if (galleryFilterClient === '__all__') return true;
+                if (galleryFilterClient === '__unassigned__') return !g.clientId;
+                return g.clientId === galleryFilterClient;
+              });
+              if (filtered.length === 0) return <div className="text-center py-10 text-sm text-muted-foreground">{gallery.length === 0 ? 'No analyzed photos yet. Upload a room photo to get started.' : 'No photos match this filter.'}</div>;
+              return filtered.map((g) => (
               <Card key={g.id} className="overflow-hidden">
                 <div className="flex gap-3 p-3">
                   <img src={g.image} alt="room" className="w-24 h-24 object-cover rounded-md border flex-shrink-0" />
@@ -1166,7 +1189,8 @@ function AIAssistant({ setView, setSelectedProject }) {
                   </div>
                 )}
               </Card>
-            ))}
+              ));
+            })()}
           </div>
         </SheetContent>
       </Sheet>
@@ -1208,8 +1232,25 @@ function Reports() {
 
 function SettingsView() {
   const [company, setCompany] = useState({ name: 'Interia Studio', tagline: 'Premium Interior Design & Estimation', address: 'Mumbai • Bengaluru • Delhi', gst: '27AAAAA0000A1Z5', currency: 'INR', defaultGst: 18, defaultProfit: 25, defaultLabour: 350 });
-  useEffect(() => { const s = localStorage.getItem('interia_settings'); if (s) try { setCompany(JSON.parse(s)); } catch {} }, []);
+  const [customSizes, setCustomSizes] = useState({});
+  const [newSize, setNewSize] = useState({ key: '', name: '', w: 2440, h: 1220 });
+  useEffect(() => {
+    const s = localStorage.getItem('interia_settings'); if (s) try { setCompany(JSON.parse(s)); } catch {}
+    const ss = localStorage.getItem('interia_sheet_sizes'); if (ss) try { setCustomSizes(JSON.parse(ss)); } catch {}
+  }, []);
   const save = () => { localStorage.setItem('interia_settings', JSON.stringify(company)); toast.success('Settings saved'); };
+  const saveSizes = (next) => {
+    setCustomSizes(next);
+    localStorage.setItem('interia_sheet_sizes', JSON.stringify(next));
+  };
+  const addSize = () => {
+    if (!newSize.key || !newSize.name || !newSize.w || !newSize.h) return toast.error('All fields required');
+    if (SHEET_SIZES[newSize.key]) return toast.error('This key clashes with a default size — use a different key');
+    saveSizes({ ...customSizes, [newSize.key]: { name: newSize.name, w: +newSize.w, h: +newSize.h } });
+    setNewSize({ key: '', name: '', w: 2440, h: 1220 });
+    toast.success('Sheet size added');
+  };
+  const removeSize = (k) => { const c = { ...customSizes }; delete c[k]; saveSizes(c); toast.success('Removed'); };
   return (
     <div className="p-6 space-y-4 max-w-3xl mx-auto">
       <div><h1 className="text-2xl font-bold">Settings</h1><p className="text-sm text-muted-foreground">Studio-wide configuration.</p></div>
@@ -1225,6 +1266,44 @@ function SettingsView() {
         <div className="space-y-1"><Label>Profit Margin %</Label><Input type="number" value={company.defaultProfit} onChange={(e) => setCompany({ ...company, defaultProfit: +e.target.value })} /></div>
         <div className="space-y-1"><Label>Labour ₹/sqft</Label><Input type="number" value={company.defaultLabour} onChange={(e) => setCompany({ ...company, defaultLabour: +e.target.value })} /></div>
       </CardContent></Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2"><Ruler className="w-4 h-4" />Sheet Sizes</CardTitle>
+          <CardDescription>Add custom sheet dimensions (e.g. 6×4 or 12×4). Used in the furniture editor & cutting layout picker.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="space-y-1">
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Default Sizes (built-in)</Label>
+            <div className="text-xs">
+              {Object.entries(SHEET_SIZES).map(([k, v]) => (
+                <div key={k} className="flex justify-between py-1 border-b last:border-0">
+                  <span className="font-mono">{k}</span>
+                  <span>{v.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">Custom Sizes ({Object.keys(customSizes).length})</Label>
+            {Object.keys(customSizes).length === 0 && <div className="text-xs text-muted-foreground py-2">No custom sizes yet. Add one below.</div>}
+            {Object.entries(customSizes).map(([k, v]) => (
+              <div key={k} className="flex items-center justify-between py-1.5 border-b last:border-0 text-xs">
+                <div><span className="font-mono">{k}</span> — {v.name} <span className="text-muted-foreground">({v.w}×{v.h}mm)</span></div>
+                <Button size="icon" variant="ghost" onClick={() => removeSize(k)}><Trash2 className="w-3.5 h-3.5" /></Button>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-12 gap-2 items-end pt-2 border-t">
+            <div className="col-span-3 space-y-1"><Label className="text-xs">Key</Label><Input placeholder="6x4" value={newSize.key} onChange={(e) => setNewSize({ ...newSize, key: e.target.value })} /></div>
+            <div className="col-span-4 space-y-1"><Label className="text-xs">Display Name</Label><Input placeholder="6x4 ft (1830×1220mm)" value={newSize.name} onChange={(e) => setNewSize({ ...newSize, name: e.target.value })} /></div>
+            <div className="col-span-2 space-y-1"><Label className="text-xs">Width (mm)</Label><Input type="number" value={newSize.w} onChange={(e) => setNewSize({ ...newSize, w: +e.target.value })} /></div>
+            <div className="col-span-2 space-y-1"><Label className="text-xs">Height (mm)</Label><Input type="number" value={newSize.h} onChange={(e) => setNewSize({ ...newSize, h: +e.target.value })} /></div>
+            <div className="col-span-1"><Button size="icon" onClick={addSize}><Plus className="w-4 h-4" /></Button></div>
+          </div>
+        </CardContent>
+      </Card>
+
       <Button onClick={save}>Save Settings</Button>
     </div>
   );
