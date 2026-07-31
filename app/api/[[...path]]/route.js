@@ -289,6 +289,26 @@ async function handle(request, paramsPromise, method) {
       await db.collection('projects').insertOne(p);
       return ok(sanitize(p));
     }
+    if (path.startsWith('projects/') && path.endsWith('/versions') && method === 'GET') {
+      const id = path.split('/')[1];
+      const list = await db.collection('project_versions').find({ projectId: id }).sort({ createdAt: -1 }).toArray();
+      return ok(list.map(sanitize));
+    }
+    if (path.match(/^projects\/[^/]+\/versions\/[^/]+\/restore$/) && method === 'POST') {
+      const parts = path.split('/');
+      const id = parts[1], vId = parts[3];
+      const v = await db.collection('project_versions').findOne({ id: vId, projectId: id });
+      if (!v) return err('Version not found', 404);
+      const cur = await db.collection('projects').findOne({ id });
+      if (cur) {
+        const snap = { id: uuidv4(), projectId: id, snapshot: sanitize(cur), createdAt: new Date().toISOString(), label: 'Before restore' };
+        await db.collection('project_versions').insertOne(snap);
+      }
+      const { _id, id: __, ...rest } = v.snapshot;
+      await db.collection('projects').updateOne({ id }, { $set: rest });
+      const restored = await db.collection('projects').findOne({ id });
+      return ok(sanitize(restored));
+    }
     if (path.startsWith('projects/') && method === 'GET') {
       const id = path.split('/')[1];
       const p = await db.collection('projects').findOne({ id });
@@ -297,7 +317,19 @@ async function handle(request, paramsPromise, method) {
     }
     if (path.startsWith('projects/') && method === 'PATCH') {
       const id = path.split('/')[1];
-      const { _id, ...update } = body;
+      // Snapshot before update
+      const existing = await db.collection('projects').findOne({ id });
+      if (existing) {
+        const snap = { id: uuidv4(), projectId: id, snapshot: sanitize(existing), createdAt: new Date().toISOString(), label: body?.__versionLabel || 'Auto-save' };
+        await db.collection('project_versions').insertOne(snap);
+        // Cap history at 30 per project
+        const total = await db.collection('project_versions').countDocuments({ projectId: id });
+        if (total > 30) {
+          const oldest = await db.collection('project_versions').find({ projectId: id }).sort({ createdAt: 1 }).limit(total - 30).toArray();
+          await db.collection('project_versions').deleteMany({ id: { $in: oldest.map((x) => x.id) } });
+        }
+      }
+      const { _id, __versionLabel, ...update } = body;
       await db.collection('projects').updateOne({ id }, { $set: update });
       const p = await db.collection('projects').findOne({ id });
       return ok(sanitize(p));
@@ -305,6 +337,7 @@ async function handle(request, paramsPromise, method) {
     if (path.startsWith('projects/') && method === 'DELETE') {
       const id = path.split('/')[1];
       await db.collection('projects').deleteOne({ id });
+      await db.collection('project_versions').deleteMany({ projectId: id });
       return ok({ ok: true });
     }
 

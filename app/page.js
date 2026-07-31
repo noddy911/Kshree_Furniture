@@ -7,7 +7,7 @@ import {
   Sun, Moon, Search, Command, LogOut, Plus, Trash2, Download, Edit3, ChevronRight,
   Building2, TrendingUp, DollarSign, ShoppingCart, Bell, MoreHorizontal, X, Loader2,
   FileText, FileSpreadsheet, Bot, Layers, Ruler, Wrench, ArrowLeft, Check, Sparkle,
-  Scissors, Copy, Share2, Camera, MessageCircle, Image as ImageIcon,
+  Scissors, Copy, Share2, Camera, MessageCircle, Image as ImageIcon, History, RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -679,11 +679,27 @@ function ProjectDetail({ projectId, setView }) {
   const [clients, setClients] = useState([]);
   const [furOpen, setFurOpen] = useState(null); // {roomId, furniture}
   const [roomForm, setRoomForm] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [versions, setVersions] = useState([]);
   const load = async () => {
     const [p, m, cs] = await Promise.all([api.projects.get(projectId), api.materials.list(), api.clients.list()]);
     setProject(p); setMaterials(m); setClients(cs);
   };
+  const loadVersions = async () => {
+    try { const v = await api.projects.versions(projectId); setVersions(v); } catch {}
+  };
   useEffect(() => { load(); }, [projectId]);
+  const openHistory = () => { loadVersions(); setHistoryOpen(true); };
+  const restoreVersion = async (vid) => {
+    if (!confirm('Restore this version? Current state will be saved as a snapshot first.')) return;
+    try {
+      await api.projects.restore(projectId, vid);
+      toast.success('Version restored');
+      setHistoryOpen(false);
+      await load();
+      await loadVersions();
+    } catch (e) { toast.error(e.message); }
+  };
 
   const save = async (patch) => {
     const p = await api.projects.update(projectId, patch);
@@ -779,6 +795,7 @@ function ProjectDetail({ projectId, setView }) {
           <h1 className="text-2xl font-bold">{project.name}</h1>
         </div>
         <Badge>{project.status}</Badge>
+        <Button variant="outline" size="sm" onClick={openHistory}><History className="w-4 h-4 mr-2" />History</Button>
         <Button variant="outline" size="sm" onClick={copyPortalLink}><Share2 className="w-4 h-4 mr-2" />Share Link</Button>
         <Button variant="outline" size="sm" onClick={sendWhatsApp} className="text-emerald-600 hover:text-emerald-700"><MessageCircle className="w-4 h-4 mr-2" />WhatsApp</Button>
         <Button variant="outline" onClick={exportXLSX}><FileSpreadsheet className="w-4 h-4 mr-2" />BOQ Excel</Button>
@@ -900,6 +917,52 @@ function ProjectDetail({ projectId, setView }) {
       </Tabs>
 
       <FurnitureEditor furniture={furOpen?.furniture} onChange={() => {}} onClose={() => setFurOpen(null)} onSave={saveFurniture} materials={materials} />
+
+      <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto scrollbar-thin">
+          <SheetHeader>
+            <SheetTitle className="flex items-center gap-2"><History className="w-4 h-4" />Version History</SheetTitle>
+            <SheetDescription>Every save is snapshotted. Rewind to any earlier state — the current version is auto-saved before restoring.</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 space-y-2">
+            {versions.length === 0 && <div className="text-center py-10 text-sm text-muted-foreground">No saved versions yet. Any edit you make creates a snapshot.</div>}
+            {versions.map((v, i) => {
+              const snap = v.snapshot || {};
+              const rooms = (snap.rooms || []).length;
+              const items = (snap.rooms || []).reduce((s, r) => s + (r.furniture?.length || 0), 0);
+              const total = snap.rooms ? computeProject(snap).totals.final : 0;
+              const isRecent = i === 0;
+              return (
+                <div key={v.id} className={`relative pl-6 pb-4 border-l-2 ${isRecent ? 'border-primary' : 'border-muted'}`}>
+                  <div className={`absolute -left-[7px] top-1 w-3 h-3 rounded-full ${isRecent ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
+                  <Card>
+                    <CardContent className="p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <Badge variant={isRecent ? 'default' : 'secondary'} className="text-[10px] h-5">{v.label || 'Auto-save'}</Badge>
+                            {isRecent && <span className="text-[10px] uppercase tracking-wider text-primary font-semibold">Latest snapshot</span>}
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-1">{new Date(v.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+                          <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                            <div><span className="text-muted-foreground">Rooms:</span> <span className="font-medium">{rooms}</span></div>
+                            <div><span className="text-muted-foreground">Items:</span> <span className="font-medium">{items}</span></div>
+                            <div><span className="text-muted-foreground">Total:</span> <span className="font-semibold text-primary">{fmtINR(total)}</span></div>
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-1">Status: {snap.status || 'Draft'}</div>
+                        </div>
+                        <Button size="sm" variant="outline" onClick={() => restoreVersion(v.id)}>
+                          <RotateCcw className="w-3 h-3 mr-1.5" />Restore
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+              );
+            })}
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <Dialog open={!!roomForm} onOpenChange={(o) => !o && setRoomForm(null)}>
         <DialogContent>
