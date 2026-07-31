@@ -559,26 +559,58 @@ function FurnitureEditor({ furniture, onChange, onClose, onSave, materials }) {
   );
 }
 
+const PANEL_CATEGORIES = [
+  { key: 'Side',    color: 'hsl(220, 65%, 70%)' },
+  { key: 'Top',     color: 'hsl(160, 55%, 65%)' },
+  { key: 'Bottom',  color: 'hsl(185, 60%, 70%)' },
+  { key: 'Back',    color: 'hsl(30, 20%, 78%)' },
+  { key: 'Shelf',   color: 'hsl(120, 45%, 72%)' },
+  { key: 'Shutter', color: 'hsl(30, 90%, 72%)' },
+  { key: 'Drawer',  color: 'hsl(280, 55%, 78%)' },
+  { key: 'Other',   color: 'hsl(340, 60%, 78%)' },
+];
+const CAT_COLOR = Object.fromEntries(PANEL_CATEGORIES.map((c) => [c.key, c.color]));
+function panelCategory(name) {
+  const n = (name || '').toLowerCase();
+  if (n.startsWith('left') || n.startsWith('right') || n.includes('side')) return 'Side';
+  if (n.startsWith('top')) return 'Top';
+  if (n.startsWith('bottom')) return 'Bottom';
+  if (n.startsWith('back')) return 'Back';
+  if (n.startsWith('shelf')) return 'Shelf';
+  if (n.startsWith('shutter')) return 'Shutter';
+  if (n.startsWith('drawer')) return 'Drawer';
+  return 'Other';
+}
+
 function CuttingLayout({ project }) {
   const compiled = useMemo(() => computeProject(project), [project]);
-  const colorFor = (name) => {
-    let hash = 0;
-    for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash) + name.charCodeAt(i);
-    const hue = Math.abs(hash) % 360;
-    return `hsl(${hue}, 65%, 70%)`;
-  };
   const print = () => window.print();
   return (
-    <div className="space-y-4 print:space-y-2">
+    <div className="space-y-4 cutting-print-root">
       <div className="flex items-center justify-between print:hidden">
         <p className="text-sm text-muted-foreground">Colour-coded panel layout for every sheet. Print or save as PDF for the carpentry team.</p>
         <Button variant="outline" size="sm" onClick={print}><FileText className="w-4 h-4 mr-2" />Print Cutting Sheets</Button>
       </div>
+      <div className="hidden print:block cutting-print-header">
+        <div className="text-2xl font-bold">Cutting Sheets — {project.name}</div>
+        <div className="text-sm text-muted-foreground">Client: {project.clientName} • Generated {new Date().toLocaleDateString('en-IN')}</div>
+      </div>
+      <Card className="print:shadow-none print:border-0 legend-card">
+        <CardContent className="p-4 flex flex-wrap items-center gap-3">
+          <span className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Legend:</span>
+          {PANEL_CATEGORIES.map((c) => (
+            <div key={c.key} className="flex items-center gap-1.5">
+              <div className="w-4 h-4 rounded border border-slate-900/60" style={{ background: c.color }} />
+              <span className="text-xs font-medium">{c.key}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
       {compiled.itemsBreakdown.map((it, i) => (
-        <Card key={i} className="print:shadow-none print:border-0 break-inside-avoid">
+        <Card key={i} className="print:shadow-none print:border-0 break-inside-avoid furniture-block">
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
-              <Scissors className="w-4 h-4 text-primary" />
+              <Scissors className="w-4 h-4 text-primary print:hidden" />
               {it.furniture.name}
               <span className="text-xs text-muted-foreground font-normal">— {it.roomName}</span>
             </CardTitle>
@@ -592,9 +624,9 @@ function CuttingLayout({ project }) {
                 <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                   {thk.thickness}mm • {thk.sheetCount} sheets • {thk.wastagePct}% waste
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-1 gap-3">
                   {thk.sheets.map((sheet, si) => (
-                    <SheetSVG key={si} sheet={sheet} sheetKey={it.furniture.sheetSize || '8x4'} colorFor={colorFor} idx={si} />
+                    <SheetSVG key={si} sheet={sheet} sheetKey={it.furniture.sheetSize || '8x4'} idx={si} itemName={it.furniture.name} />
                   ))}
                 </div>
               </div>
@@ -607,28 +639,29 @@ function CuttingLayout({ project }) {
   );
 }
 
-function SheetSVG({ sheet, sheetKey, colorFor, idx }) {
+function SheetSVG({ sheet, sheetKey, idx, itemName }) {
   const size = SHEET_SIZES[sheetKey] || SHEET_SIZES['8x4'];
   const SW = size.w, SH = size.h;
   return (
-    <div className="rounded-lg border p-2 bg-white dark:bg-card">
-      <div className="flex items-center justify-between text-xs mb-1.5">
-        <div className="font-semibold">Sheet {idx + 1}</div>
+    <div className="rounded-lg border p-3 bg-white dark:bg-card sheet-card">
+      <div className="flex items-center justify-between text-xs mb-2">
+        <div className="font-semibold">{itemName} — Sheet {idx + 1}</div>
         <div className="text-muted-foreground">{size.name}</div>
       </div>
-      <svg viewBox={`-20 -20 ${SW + 40} ${SH + 40}`} className="w-full h-auto">
+      <svg viewBox={`-30 -30 ${SW + 60} ${SH + 60}`} className="w-full h-auto">
         <rect x="0" y="0" width={SW} height={SH} fill="#f8fafc" stroke="#0f172a" strokeWidth={6} strokeDasharray="24 12" />
         {sheet.shelves.map((shelf, siShelf) =>
           shelf.panels.map((p, pi) => {
             const w = p.w, h = p.h;
             const fs = Math.min(w, h) * 0.11;
+            const cat = panelCategory(p.name);
             return (
               <g key={siShelf + '-' + pi}>
-                <rect x={p.x} y={p.y} width={w} height={h} fill={colorFor(p.name.split(' ')[0])} stroke="#0f172a" strokeWidth={4} opacity={0.85} />
+                <rect x={p.x} y={p.y} width={w} height={h} fill={CAT_COLOR[cat]} stroke="#0f172a" strokeWidth={4} opacity={0.9} />
                 <text x={p.x + w / 2} y={p.y + h / 2 - fs * 0.6} textAnchor="middle" dominantBaseline="middle" fill="#0f172a" fontSize={fs} fontWeight="600">
-                  {p.name.slice(0, 18)}
+                  {p.name.slice(0, 22)}
                 </text>
-                <text x={p.x + w / 2} y={p.y + h / 2 + fs * 0.8} textAnchor="middle" dominantBaseline="middle" fill="#334155" fontSize={fs * 0.85}>
+                <text x={p.x + w / 2} y={p.y + h / 2 + fs * 0.85} textAnchor="middle" dominantBaseline="middle" fill="#334155" fontSize={fs * 0.85}>
                   {Math.round(w)}×{Math.round(h)}
                 </text>
               </g>
@@ -643,11 +676,12 @@ function SheetSVG({ sheet, sheetKey, colorFor, idx }) {
 function ProjectDetail({ projectId, setView }) {
   const [project, setProject] = useState(null);
   const [materials, setMaterials] = useState([]);
+  const [clients, setClients] = useState([]);
   const [furOpen, setFurOpen] = useState(null); // {roomId, furniture}
   const [roomForm, setRoomForm] = useState(null);
   const load = async () => {
-    const [p, m] = await Promise.all([api.projects.get(projectId), api.materials.list()]);
-    setProject(p); setMaterials(m);
+    const [p, m, cs] = await Promise.all([api.projects.get(projectId), api.materials.list(), api.clients.list()]);
+    setProject(p); setMaterials(m); setClients(cs);
   };
   useEffect(() => { load(); }, [projectId]);
 
@@ -709,10 +743,16 @@ function ProjectDetail({ projectId, setView }) {
     if (!project) return;
     const compiled = computeProject(project);
     const advance = Math.round(compiled.totals.final * 0.5);
-    const phoneRaw = ''; // Could fetch client phone by clientId
+    const client = clients.find((c) => c.id === project.clientId);
+    let phoneRaw = (client?.phone || '').replace(/\D/g, '');
+    if (phoneRaw.startsWith('0')) phoneRaw = phoneRaw.slice(1);
+    // Default to India country code if 10-digit number
+    if (phoneRaw && phoneRaw.length === 10) phoneRaw = '91' + phoneRaw;
     const msg = `Hi ${project.clientName || ''},\n\nHere is the quotation for *${project.name}*:\n\n• Rooms: ${project.rooms?.length || 0}\n• Total Items: ${compiled.itemsBreakdown.length}\n• *Grand Total: ${fmtINR(compiled.totals.final)}*\n• Advance (50%): ${fmtINR(advance)}\n\nReview and approve online here:\n${portalUrl}\n\n— Interia Studio`;
     const url = `https://wa.me/${phoneRaw}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
+    if (!phoneRaw) toast.info('Client phone not saved — WhatsApp opened with picker');
+    else toast.success(`Opening WhatsApp for ${client?.name}`);
   };
 
   if (!project) return <div className="p-6"><Loader2 className="w-6 h-6 animate-spin" /></div>;
@@ -902,17 +942,42 @@ function Materials() {
   );
 }
 
+async function compressImage(dataUrl, maxWidth = 400) {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 function AIAssistant({ setView, setSelectedProject }) {
   const [msgs, setMsgs] = useState([{ role: 'assistant', content: "Hi! I'm your Interior AI. Describe what you need (e.g., 'I need a modular kitchen for a 10x8 ft space') OR upload a room photo and I'll suggest furniture that fits your space & style." }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [lastSuggestions, setLastSuggestions] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [clients, setClients] = useState([]);
   const [imgPreview, setImgPreview] = useState(null);
   const [imgBase64, setImgBase64] = useState(null);
+  const [gallery, setGallery] = useState([]);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [selectedClientId, setSelectedClientId] = useState('');
   const fileRef = React.useRef();
 
-  useEffect(() => { api.projects.list().then(setProjects); }, []);
+  const loadGallery = () => api.photos.list().then(setGallery).catch(() => {});
+  useEffect(() => {
+    api.projects.list().then(setProjects);
+    api.clients.list().then(setClients);
+    loadGallery();
+  }, []);
 
   const onFile = (e) => {
     const f = e.target.files?.[0];
@@ -939,17 +1004,39 @@ function AIAssistant({ setView, setSelectedProject }) {
       const res = await api.ai(q || 'Analyze this room photo and suggest furniture', null, currentImg);
       setMsgs((m) => [...m, { role: 'assistant', content: res.reply, tips: res.tips, suggestions: res.suggestions }]);
       if (res.suggestions?.length) setLastSuggestions(res.suggestions);
+      // Save to gallery if photo was analyzed
+      if (currentImg) {
+        try {
+          const thumb = await compressImage(currentImg, 400);
+          const saved = await api.photos.save({
+            image: thumb,
+            message: q || 'Room photo analysis',
+            reply: res.reply || '',
+            suggestions: res.suggestions || [],
+            tips: res.tips || [],
+            clientId: selectedClientId || null,
+            clientName: clients.find((c) => c.id === selectedClientId)?.name || null,
+          });
+          setGallery((g) => [saved, ...g]);
+        } catch (e) { console.warn('Gallery save failed', e); }
+      }
     } catch (e) { toast.error(e.message); } finally { setLoading(false); }
   };
 
-  const applyToProject = async (projectId, addAsNewRoom = true) => {
-    if (!lastSuggestions.length) return;
+  const applyToProject = async (projectId, suggestions) => {
+    const list = suggestions || lastSuggestions;
+    if (!list.length) return;
     const project = await api.projects.get(projectId);
-    const roomName = 'AI Suggested Room';
-    const newRoom = { id: crypto.randomUUID(), name: roomName, width: 3600, length: 3000, height: 2900, doors: 1, windows: 1, electricalPoints: 6, plumbingPoints: 0, furniture: lastSuggestions.map((s) => ({ id: crypto.randomUUID(), sheetSize: '8x4', ...s })) };
-    const updated = await api.projects.update(projectId, { rooms: [...(project.rooms || []), newRoom] });
+    const newRoom = { id: crypto.randomUUID(), name: 'AI Suggested Room', width: 3600, length: 3000, height: 2900, doors: 1, windows: 1, electricalPoints: 6, plumbingPoints: 0, furniture: list.map((s) => ({ id: crypto.randomUUID(), sheetSize: '8x4', ...s })) };
+    await api.projects.update(projectId, { rooms: [...(project.rooms || []), newRoom] });
     toast.success('Added to project!');
     setSelectedProject(projectId); setView('project-detail');
+  };
+
+  const deletePhoto = async (id) => {
+    await api.photos.remove(id);
+    setGallery((g) => g.filter((x) => x.id !== id));
+    toast.success('Removed');
   };
 
   const quickPrompts = ['I need a modular kitchen', 'Suggest a master bedroom wardrobe', 'Design a TV unit for living room', 'Home office setup for 1 person'];
@@ -960,10 +1047,13 @@ function AIAssistant({ setView, setSelectedProject }) {
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center shadow-lg">
           <Sparkles className="w-5 h-5 text-white" />
         </div>
-        <div>
+        <div className="flex-1">
           <h1 className="text-2xl font-bold">AI Assistant</h1>
           <p className="text-sm text-muted-foreground">Describe your requirement or upload a room photo — get instant furniture suggestions.</p>
         </div>
+        <Button variant="outline" size="sm" onClick={() => { loadGallery(); setGalleryOpen(true); }}>
+          <ImageIcon className="w-4 h-4 mr-2" />Photo History <Badge variant="secondary" className="ml-2 h-5 text-[10px]">{gallery.length}</Badge>
+        </Button>
       </div>
       <Card className="flex flex-col h-[65vh]">
         <ScrollArea className="flex-1 p-4">
@@ -1021,8 +1111,65 @@ function AIAssistant({ setView, setSelectedProject }) {
             <Input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={imgPreview ? "Describe what you need for this room..." : "Ask me about interior design..."} />
             <Button onClick={() => send()} disabled={loading}>Send</Button>
           </div>
+          {imgPreview && (
+            <div className="flex items-center gap-2 pt-1">
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Save for client:</span>
+              <Select value={selectedClientId} onValueChange={setSelectedClientId}>
+                <SelectTrigger className="h-7 text-xs w-56"><SelectValue placeholder="(Optional) Choose client" /></SelectTrigger>
+                <SelectContent>{clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
       </Card>
+
+      <Sheet open={galleryOpen} onOpenChange={setGalleryOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto scrollbar-thin">
+          <SheetHeader>
+            <SheetTitle className="flex items-center gap-2"><ImageIcon className="w-4 h-4" />Photo History Gallery</SheetTitle>
+            <SheetDescription>Every room photo you've analyzed, with the AI suggestions saved for future reference.</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 space-y-3">
+            {gallery.length === 0 && <div className="text-center py-10 text-sm text-muted-foreground">No analyzed photos yet. Upload a room photo to get started.</div>}
+            {gallery.map((g) => (
+              <Card key={g.id} className="overflow-hidden">
+                <div className="flex gap-3 p-3">
+                  <img src={g.image} alt="room" className="w-24 h-24 object-cover rounded-md border flex-shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs text-muted-foreground">{new Date(g.createdAt).toLocaleString('en-IN')}</div>
+                        {g.clientName && <Badge variant="secondary" className="mt-0.5 text-[10px]">{g.clientName}</Badge>}
+                      </div>
+                      <Button size="icon" variant="ghost" onClick={() => deletePhoto(g.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                    </div>
+                    <div className="text-sm font-medium truncate mt-1">{g.message}</div>
+                    <div className="text-xs text-muted-foreground line-clamp-2">{g.reply}</div>
+                  </div>
+                </div>
+                {g.suggestions?.length > 0 && (
+                  <div className="border-t bg-muted/30 p-3 space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+                      {g.suggestions.length} AI suggestions
+                    </div>
+                    {g.suggestions.slice(0, 3).map((s, k) => (
+                      <div key={k} className="text-xs">
+                        <span className="font-medium">{s.name}</span>{' '}
+                        <span className="text-muted-foreground">— {s.width}×{s.height}×{s.depth} mm</span>
+                      </div>
+                    ))}
+                    {g.suggestions.length > 3 && <div className="text-xs text-muted-foreground">+ {g.suggestions.length - 3} more</div>}
+                    <Select onValueChange={(v) => { applyToProject(v, g.suggestions); setGalleryOpen(false); }}>
+                      <SelectTrigger className="h-8 text-xs mt-2"><SelectValue placeholder="Apply to project..." /></SelectTrigger>
+                      <SelectContent>{projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </Card>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

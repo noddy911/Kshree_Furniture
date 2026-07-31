@@ -102,3 +102,32 @@ code, pre { font-family: 'JetBrains Mono', monospace; }
 
 @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .animate-fade-in { animation: fadeIn 0.25s ease-out; }
+
+/* PRINT STYLES: One sheet per A4 page for cutting layouts */
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  html, body { background: white !important; }
+  /* Hide everything, then reveal only cutting layout tree */
+  body * { visibility: hidden; }
+  .cutting-print-root, .cutting-print-root * { visibility: visible; }
+  .cutting-print-root {
+    position: absolute; left: 0; top: 0; width: 100%; padding: 0 !important; margin: 0 !important;
+  }
+  .cutting-print-root .furniture-block {
+    page-break-before: always; break-before: page;
+    box-shadow: none !important; border: none !important; padding: 0 !important;
+  }
+  .cutting-print-root .furniture-block:first-of-type { page-break-before: auto; break-before: auto; }
+  .cutting-print-root .legend-card {
+    box-shadow: none !important; border: 1px solid #cbd5e1 !important;
+    page-break-inside: avoid; margin-bottom: 4mm;
+  }
+  .cutting-print-root .sheet-card {
+    page-break-inside: avoid; break-inside: avoid;
+    margin-bottom: 6mm; box-shadow: none !important;
+  }
+  .cutting-print-root .sheet-card svg { max-height: 150mm; }
+  .cutting-print-header { display: block !important; margin-bottom: 4mm; }
+  /* Colors need to print */
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
+}

@@ -356,6 +356,21 @@ If an image is provided, analyze the room's layout, style, size cues, and sugges
       }
     }
 
+    if (path === 'ai/photos' && method === 'GET') {
+      const list = await db.collection('ai_photos').find({}).sort({ createdAt: -1 }).limit(50).toArray();
+      return ok(list.map(sanitize));
+    }
+    if (path === 'ai/photos' && method === 'POST') {
+      const doc = { id: uuidv4(), createdAt: new Date().toISOString(), ...body };
+      await db.collection('ai_photos').insertOne(doc);
+      return ok(sanitize(doc));
+    }
+    if (path.startsWith('ai/photos/') && method === 'DELETE') {
+      const id = path.split('/')[2];
+      await db.collection('ai_photos').deleteOne({ id });
+      return ok({ ok: true });
+    }
+
     // ---------- PUBLIC PORTAL (read-only project by id) ----------
     if (path.startsWith('portal/') && method === 'GET') {
       const id = path.split('/')[1];
