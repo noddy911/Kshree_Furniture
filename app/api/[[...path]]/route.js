@@ -289,6 +289,14 @@ async function handle(request, paramsPromise, method) {
       await db.collection('projects').insertOne(p);
       return ok(sanitize(p));
     }
+    if (path.match(/^projects\/[^/]+\/versions\/[^/]+$/) && method === 'PATCH') {
+      const parts = path.split('/');
+      const id = parts[1], vId = parts[3];
+      const { label } = body || {};
+      await db.collection('project_versions').updateOne({ id: vId, projectId: id }, { $set: { label: label || 'Untitled' } });
+      const v = await db.collection('project_versions').findOne({ id: vId });
+      return ok(sanitize(v));
+    }
     if (path.startsWith('projects/') && path.endsWith('/versions') && method === 'GET') {
       const id = path.split('/')[1];
       const list = await db.collection('project_versions').find({ projectId: id }).sort({ createdAt: -1 }).toArray();

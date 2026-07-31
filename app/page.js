@@ -719,6 +719,45 @@ function ProjectDetail({ projectId, setView }) {
     setRoomForm(null); toast.success('Room saved');
   };
   const delRoom = async (id) => { await save({ rooms: project.rooms.filter((r) => r.id !== id) }); toast.success('Room removed'); };
+  const duplicateRoom = async (room) => {
+    const clone = {
+      ...room,
+      id: crypto.randomUUID(),
+      name: room.name + ' (Copy)',
+      furniture: (room.furniture || []).map((f) => ({ ...f, id: crypto.randomUUID() })),
+    };
+    const rooms = [...(project.rooms || [])];
+    const idx = rooms.findIndex((r) => r.id === room.id);
+    rooms.splice(idx + 1, 0, clone);
+    await save({ rooms });
+    toast.success('Room duplicated');
+  };
+  const saveMilestone = async () => {
+    const label = window.prompt('Milestone name?\nExamples: "V1 sent to client", "Post-approval revision", "Ready for handover"');
+    if (!label) return;
+    try {
+      await api.projects.update(projectId, { __versionLabel: label });
+      toast.success('Milestone saved: ' + label);
+    } catch (e) { toast.error(e.message); }
+  };
+  const renameVersion = async (v) => {
+    const label = window.prompt('Rename this snapshot', v.label || '');
+    if (!label || label === v.label) return;
+    try {
+      await api.projects.renameVersion(projectId, v.id, label);
+      setVersions((arr) => arr.map((x) => x.id === v.id ? { ...x, label } : x));
+      toast.success('Renamed');
+    } catch (e) { toast.error(e.message); }
+  };
+  const [compareIds, setCompareIds] = useState([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const toggleCompare = (vid) => {
+    setCompareIds((arr) => {
+      if (arr.includes(vid)) return arr.filter((x) => x !== vid);
+      if (arr.length >= 2) return [arr[1], vid];
+      return [...arr, vid];
+    });
+  };
   const addFurniture = (roomId) => {
     const nf = { id: crypto.randomUUID(), type: 'Wardrobe', name: 'New Wardrobe', width: 2400, height: 2400, depth: 600, shelves: 6, drawers: 3, shutters: 4, material: materials.find((m) => m.category === 'Boards')?.name || '', finish: materials.find((m) => m.category === 'Surface Finish')?.name || '', sheetSize: '8x4' };
     setFurOpen({ roomId, furniture: nf, isNew: true });
@@ -826,6 +865,7 @@ function ProjectDetail({ projectId, setView }) {
                   </div>
                   <div className="flex gap-1">
                     <Button size="sm" variant="outline" onClick={() => addFurniture(room.id)}><Plus className="w-4 h-4 mr-1" />Add Item</Button>
+                    <Button size="icon" variant="ghost" onClick={() => duplicateRoom(room)} title="Duplicate room"><Copy className="w-4 h-4" /></Button>
                     <Button size="icon" variant="ghost" onClick={() => setRoomForm(room)}><Edit3 className="w-4 h-4" /></Button>
                     <Button size="icon" variant="ghost" onClick={() => delRoom(room.id)}><Trash2 className="w-4 h-4" /></Button>
                   </div>
@@ -922,26 +962,42 @@ function ProjectDetail({ projectId, setView }) {
         <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto scrollbar-thin">
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2"><History className="w-4 h-4" />Version History</SheetTitle>
-            <SheetDescription>Every save is snapshotted. Rewind to any earlier state — the current version is auto-saved before restoring.</SheetDescription>
+            <SheetDescription>Every save is snapshotted. Rewind, rename, or compare any two versions.</SheetDescription>
           </SheetHeader>
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" variant="outline" className="flex-1" onClick={saveMilestone}>
+              <Sparkle className="w-3.5 h-3.5 mr-1.5" />Save Milestone
+            </Button>
+            {compareIds.length === 2 && (
+              <Button size="sm" onClick={() => setCompareOpen(true)}>
+                <Layers className="w-3.5 h-3.5 mr-1.5" />Compare ({compareIds.length}/2)
+              </Button>
+            )}
+            {compareIds.length > 0 && compareIds.length < 2 && (
+              <div className="flex-1 text-xs text-muted-foreground self-center">Select {2 - compareIds.length} more to compare</div>
+            )}
+          </div>
           <div className="mt-4 space-y-2">
-            {versions.length === 0 && <div className="text-center py-10 text-sm text-muted-foreground">No saved versions yet. Any edit you make creates a snapshot.</div>}
+            {versions.length === 0 && <div className="text-center py-10 text-sm text-muted-foreground">No saved versions yet.</div>}
             {versions.map((v, i) => {
               const snap = v.snapshot || {};
               const rooms = (snap.rooms || []).length;
               const items = (snap.rooms || []).reduce((s, r) => s + (r.furniture?.length || 0), 0);
               const total = snap.rooms ? computeProject(snap).totals.final : 0;
               const isRecent = i === 0;
+              const isSelected = compareIds.includes(v.id);
               return (
                 <div key={v.id} className={`relative pl-6 pb-4 border-l-2 ${isRecent ? 'border-primary' : 'border-muted'}`}>
                   <div className={`absolute -left-[7px] top-1 w-3 h-3 rounded-full ${isRecent ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
-                  <Card>
+                  <Card className={isSelected ? 'ring-2 ring-primary' : ''}>
                     <CardContent className="p-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <Badge variant={isRecent ? 'default' : 'secondary'} className="text-[10px] h-5">{v.label || 'Auto-save'}</Badge>
-                            {isRecent && <span className="text-[10px] uppercase tracking-wider text-primary font-semibold">Latest snapshot</span>}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <input type="checkbox" checked={isSelected} onChange={() => toggleCompare(v.id)} className="h-3.5 w-3.5" title="Select to compare" />
+                            <Badge variant={isRecent ? 'default' : 'secondary'} className="text-[10px] h-5 cursor-pointer hover:opacity-80" onClick={() => renameVersion(v)} title="Click to rename">{v.label || 'Auto-save'}</Badge>
+                            {isRecent && <span className="text-[10px] uppercase tracking-wider text-primary font-semibold">Latest</span>}
+                            <button onClick={() => renameVersion(v)} className="text-muted-foreground hover:text-foreground" title="Rename"><Edit3 className="w-3 h-3" /></button>
                           </div>
                           <div className="text-xs text-muted-foreground mt-1">{new Date(v.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
                           <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
@@ -963,6 +1019,113 @@ function ProjectDetail({ projectId, setView }) {
           </div>
         </SheetContent>
       </Sheet>
+
+      <Dialog open={compareOpen} onOpenChange={setCompareOpen}>
+        <DialogContent className="max-w-5xl max-h-[85vh] overflow-y-auto scrollbar-thin">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Layers className="w-4 h-4" />Compare Versions</DialogTitle>
+            <DialogDescription>Side-by-side diff of the two selected snapshots.</DialogDescription>
+          </DialogHeader>
+          {(() => {
+            const a = versions.find((x) => x.id === compareIds[0]);
+            const b = versions.find((x) => x.id === compareIds[1]);
+            if (!a || !b) return <div className="text-sm text-muted-foreground">Select two snapshots to compare.</div>;
+            // Order older on left
+            const [left, right] = new Date(a.createdAt) < new Date(b.createdAt) ? [a, b] : [b, a];
+            const lProj = left.snapshot, rProj = right.snapshot;
+            const lCalc = computeProject(lProj), rCalc = computeProject(rProj);
+            const lRoomIds = new Set((lProj.rooms || []).map((r) => r.id));
+            const rRoomIds = new Set((rProj.rooms || []).map((r) => r.id));
+            const delta = rCalc.totals.final - lCalc.totals.final;
+            const itemsL = lCalc.itemsBreakdown.length, itemsR = rCalc.itemsBreakdown.length;
+            const RoomList = ({ project, otherRoomIds, otherProject }) => (
+              <div className="space-y-2">
+                {(project.rooms || []).map((r) => {
+                  const otherRoom = (otherProject.rooms || []).find((x) => x.id === r.id);
+                  const isNew = !otherRoomIds.has(r.id);
+                  return (
+                    <div key={r.id} className={`p-2 rounded border ${isNew ? 'border-emerald-400 bg-emerald-500/5' : 'border-border'}`}>
+                      <div className="flex items-center justify-between">
+                        <div className="text-sm font-medium">
+                          {r.name} {isNew && <Badge variant="secondary" className="ml-1 text-[10px] bg-emerald-500/20 text-emerald-700">NEW</Badge>}
+                        </div>
+                        <div className="text-xs text-muted-foreground">{r.furniture?.length || 0} items</div>
+                      </div>
+                      <div className="mt-1 space-y-0.5">
+                        {(r.furniture || []).map((f) => {
+                          const otherFur = otherRoom ? (otherRoom.furniture || []).find((x) => x.id === f.id) : null;
+                          const isNewItem = !otherFur;
+                          const isChanged = otherFur && (otherFur.width !== f.width || otherFur.height !== f.height || otherFur.depth !== f.depth || otherFur.shelves !== f.shelves || otherFur.drawers !== f.drawers || otherFur.shutters !== f.shutters || otherFur.material !== f.material || otherFur.finish !== f.finish);
+                          const cls = isNewItem ? 'text-emerald-600' : isChanged ? 'text-amber-600' : 'text-muted-foreground';
+                          return (
+                            <div key={f.id} className={`text-xs flex justify-between ${cls}`}>
+                              <span className="truncate">
+                                {isNewItem && '+ '}{isChanged && '~ '}{f.name}
+                              </span>
+                              <span className="whitespace-nowrap ml-2">{f.width}×{f.height}×{f.depth}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+            return (
+              <>
+                <div className="grid grid-cols-2 gap-4 pb-3 border-b">
+                  <div>
+                    <div className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Older</div>
+                    <div className="font-semibold">{left.label || 'Auto-save'}</div>
+                    <div className="text-xs text-muted-foreground">{new Date(left.createdAt).toLocaleString('en-IN')}</div>
+                    <div className="mt-2 text-sm">
+                      <span className="text-muted-foreground">Rooms:</span> {(lProj.rooms || []).length} • {' '}
+                      <span className="text-muted-foreground">Items:</span> {itemsL} • {' '}
+                      <span className="text-muted-foreground">Total:</span> <span className="font-semibold">{fmtINR(lCalc.totals.final)}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Newer</div>
+                    <div className="font-semibold">{right.label || 'Auto-save'}</div>
+                    <div className="text-xs text-muted-foreground">{new Date(right.createdAt).toLocaleString('en-IN')}</div>
+                    <div className="mt-2 text-sm">
+                      <span className="text-muted-foreground">Rooms:</span> {(rProj.rooms || []).length} • {' '}
+                      <span className="text-muted-foreground">Items:</span> {itemsR} • {' '}
+                      <span className="text-muted-foreground">Total:</span> <span className="font-semibold">{fmtINR(rCalc.totals.final)}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-primary/5 border border-primary/20">
+                  <div className="text-xs uppercase tracking-wider text-muted-foreground font-semibold mb-1">Summary of changes</div>
+                  <div className="flex flex-wrap gap-3 text-sm">
+                    <div><span className="text-muted-foreground">Items:</span> <span className={`font-semibold ${itemsR > itemsL ? 'text-emerald-600' : itemsR < itemsL ? 'text-red-600' : ''}`}>{itemsR - itemsL >= 0 ? '+' : ''}{itemsR - itemsL}</span></div>
+                    <div><span className="text-muted-foreground">Rooms:</span> <span className="font-semibold">{(rProj.rooms || []).length - (lProj.rooms || []).length >= 0 ? '+' : ''}{(rProj.rooms || []).length - (lProj.rooms || []).length}</span></div>
+                    <div><span className="text-muted-foreground">Cost delta:</span> <span className={`font-semibold ${delta > 0 ? 'text-emerald-600' : delta < 0 ? 'text-red-600' : ''}`}>{delta >= 0 ? '+' : '-'}{fmtINR(Math.abs(delta))}</span></div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-xs uppercase tracking-wider text-muted-foreground font-semibold mb-2">Older Version</div>
+                    <RoomList project={lProj} otherRoomIds={rRoomIds} otherProject={rProj} />
+                  </div>
+                  <div>
+                    <div className="text-xs uppercase tracking-wider text-muted-foreground font-semibold mb-2">Newer Version</div>
+                    <RoomList project={rProj} otherRoomIds={lRoomIds} otherProject={lProj} />
+                  </div>
+                </div>
+                <div className="pt-2 text-xs text-muted-foreground border-t">
+                  Legend: <span className="text-emerald-600">+ green = added</span> • <span className="text-amber-600">~ amber = changed dimensions/material</span>
+                </div>
+              </>
+            );
+          })()}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setCompareIds([]); setCompareOpen(false); }}>Clear selection</Button>
+            <Button onClick={() => setCompareOpen(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!roomForm} onOpenChange={(o) => !o && setRoomForm(null)}>
         <DialogContent>
